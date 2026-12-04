@@ -27,10 +27,10 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
     return new Response(
-      JSON.stringify({ error: "GEMINI_API_KEY belum diatur di server." }),
+      JSON.stringify({ error: "OPENROUTER_API_KEY belum diatur di server." }),
       { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }
@@ -63,32 +63,36 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Format pesan sesuai standar Google Gemini API
-  const geminiContents = augmented.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }],
-  }));
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...augmented.map((m) => ({
+      role: m.role,
+      content: m.content,
+    })),
+  ];
 
   try {
     const response = await fetch(
-      `https://googleapis.com{apiKey}`,
+      "https://openrouter.ai",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
         body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: SYSTEM_PROMPT }],
-          },
-          contents: geminiContents,
+          model: "openrouter/free",
+          messages,
+          stream: true,
         }),
       }
     );
 
     if (!response.ok || !response.body) {
       const errText = await response.text();
-      console.error("Gemini API Error:", errText);
+      console.error("OpenRouter API Error:", errText);
       return new Response(
-        JSON.stringify({ error: "Gagal terhubung ke Google Gemini API" }),
+        JSON.stringify({ error: "Gagal terhubung ke OpenRouter API" }),
         { status: 502, headers: { "Content-Type": "application/json" } }
       );
     }
@@ -112,17 +116,16 @@ export async function POST(req: NextRequest) {
             for (const line of lines) {
               const trimmedLine = line.trim();
               if (!trimmedLine.startsWith("data:")) continue;
-              const jsonStr = trimmedLine.slice(5).trim();
-              if (!jsonStr) continue;
+              const data = trimmedLine.slice(5).trim();
+              if (!data || data === "[DONE]") continue;
               try {
-                const parsed = JSON.parse(jsonStr);
-                const text =
-                  parsed?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+                const parsed = JSON.parse(data);
+                const text = parsed?.choices?.[0]?.delta?.content ?? "";
                 if (text) {
                   controller.enqueue(encoder.encode(text));
                 }
               } catch {
-                // Abaikan potongan JSON yang belum utuh
+                // Abaikan potongan JSON
               }
             }
           }
