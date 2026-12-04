@@ -26,7 +26,6 @@ export function ChatApp() {
   const bottomRef = React.useRef<HTMLDivElement>(null);
   const atBottomRef = React.useRef(true);
 
-  // Track whether the user is near the bottom of the scroll area.
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -35,24 +34,17 @@ export function ChatApp() {
     setShowJump(distance > 240);
   };
 
-  // Auto-scroll while streaming, but only if the user is at the bottom.
   React.useEffect(() => {
     if (!atBottomRef.current) return;
     bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [messages, isStreaming]);
 
-  // Reset jump-button visibility when the active conversation changes.
-  // Using the render-time "adjust state when a prop changes" pattern
-  // (React-recommended) instead of setState-in-effect to satisfy the
-  // stricter react-hooks/set-state-in-effect rule.
   const [prevActiveId, setPrevActiveId] = React.useState(activeId);
   if (activeId !== prevActiveId) {
     setPrevActiveId(activeId);
     setShowJump(false);
   }
 
-  // Scroll to the bottom instantly when switching conversations, and
-  // reset the "at bottom" ref (refs must be mutated in effects, not render).
   React.useEffect(() => {
     atBottomRef.current = true;
     requestAnimationFrame(() => {
@@ -76,10 +68,12 @@ export function ChatApp() {
           <div
             ref={scrollRef}
             onScroll={onScroll}
-            className="scrollbar-thin chat-grid-bg relative flex-1 overflow-y-auto"
+            className="scrollbar-thin relative flex-1 overflow-y-auto"
           >
             {messages.length === 0 ? (
-              <ChatWelcome />
+              <div className="flex min-h-full items-center justify-center">
+                <ChatWelcome />
+              </div>
             ) : (
               <div className="mx-auto w-full max-w-3xl pb-6">
                 {messages.map((m) => (
@@ -98,7 +92,6 @@ export function ChatApp() {
             )}
           </div>
 
-          {/* Jump to bottom */}
           <button
             type="button"
             onClick={jumpToBottom}
