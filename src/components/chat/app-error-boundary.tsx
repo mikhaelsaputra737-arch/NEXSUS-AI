@@ -4,16 +4,16 @@ import * as React from "react";
 import { NexoraLogo } from "@/components/chat/nexora-logo";
 import { BRAND } from "@/lib/brand";
 
-type Props = { children: React.ReactNode };
-type State = { hasError: boolean; message?: string };
-
-export class AppErrorBoundary extends React.Component<Props, State> {
-  constructor(props: Props) {
+export class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message?: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
     super(props);
     this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error) {
     return { hasError: true, message: error?.message };
   }
 
@@ -28,16 +28,12 @@ export class AppErrorBoundary extends React.Component<Props, State> {
           <NexoraLogo className="size-12" />
           <div className="space-y-1">
             <h1 className="text-lg font-bold">{BRAND.fullName}</h1>
-            <p className="text-sm text-muted-foreground">
-              Terjadi kesalahan saat memuat aplikasi.
-            </p>
+            <p className="text-sm text-muted-foreground">Terjadi kesalahan saat memuat aplikasi.</p>
           </div>
           <button
             type="button"
             onClick={() => {
-              try {
-                localStorage.clear();
-              } catch {}
+              try { localStorage.clear(); } catch {}
               window.location.reload();
             }}
             className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
@@ -45,13 +41,12 @@ export class AppErrorBoundary extends React.Component<Props, State> {
             Muat ulang & bersihkan data
           </button>
           {this.state.message && (
-            <p className="max-w-md text-[11px] text-muted-foreground/70">
-              {this.state.message}
-            </p>
+            <p className="max-w-md text-[11px] text-muted-foreground/70">{this.state.message}</p>
           )}
         </div>
       );
     }
+
     return this.props.children;
   }
 }

@@ -15,11 +15,11 @@ export function ChatApp() {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
   const [showJump, setShowJump] = React.useState(false);
 
-  const conversations = useChatStore((s) => s.conversations);
-  const activeId = useChatStore((s) => s.activeId);
-  const isStreaming = useChatStore((s) => s.isStreaming);
+  const conversations = useChatStore((state) => state.conversations);
+  const activeId = useChatStore((state) => state.activeId);
+  const isStreaming = useChatStore((state) => state.isStreaming);
 
-  const active = conversations.find((c) => c.id === activeId) ?? null;
+  const active = conversations.find((conversation) => conversation.id === activeId) ?? null;
   const messages = active?.messages ?? [];
 
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -27,9 +27,9 @@ export function ChatApp() {
   const atBottomRef = React.useRef(true);
 
   const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const element = scrollRef.current;
+    if (!element) return;
+    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
     atBottomRef.current = distance < 120;
     setShowJump(distance > 240);
   };
@@ -39,14 +39,9 @@ export function ChatApp() {
     bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [messages, isStreaming]);
 
-  const [prevActiveId, setPrevActiveId] = React.useState(activeId);
-  if (activeId !== prevActiveId) {
-    setPrevActiveId(activeId);
-    setShowJump(false);
-  }
-
   React.useEffect(() => {
     atBottomRef.current = true;
+    setShowJump(false);
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
     });
@@ -76,14 +71,14 @@ export function ChatApp() {
               </div>
             ) : (
               <div className="mx-auto w-full max-w-3xl pb-6">
-                {messages.map((m) => (
+                {messages.map((message) => (
                   <ChatMessage
-                    key={m.id}
-                    message={m}
+                    key={message.id}
+                    message={message}
                     isStreaming={
                       isStreaming &&
-                      m.role === "assistant" &&
-                      m.id === messages[messages.length - 1]?.id
+                      message.role === "assistant" &&
+                      message.id === messages[messages.length - 1]?.id
                     }
                   />
                 ))}

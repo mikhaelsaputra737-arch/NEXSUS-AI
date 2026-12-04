@@ -1,7 +1,7 @@
-import Image from "next/image";
-import { cn } from "@/lib/utils";
+"use client";
 
-/** Shared NEXORA logo image used throughout the app. */
+import * as React from "react";
+
 export function NexoraLogo({
   className,
   glow = false,
@@ -10,12 +10,11 @@ export function NexoraLogo({
   glow?: boolean;
 }) {
   return (
-    <Image
+    <img
       src="/logo.jpg"
       alt="NEXORA"
-      width={32}
-      height={32}
-      className={cn("size-8 object-contain", glow && "nexora-glow", className)}
+      className={`${className ?? "size-8"} object-contain ${glow ? "nexora-glow" : ""}`}
+      draggable={false}
     />
   );
 }
