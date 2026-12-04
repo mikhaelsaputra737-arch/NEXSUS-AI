@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const response = await fetch(
-      "https://openrouter.ai",
+      "https://openrouter.ai/api/v1/chat/completions",
       {
         method: "POST",
         headers: {
