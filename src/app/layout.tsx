@@ -16,19 +16,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: `${BRAND.fullName} v${BRAND.version} — ${BRAND.tagline}`,
-  description: `${BRAND.fullName} (${BRAND.releaseType}) — ${BRAND.subtitle}. ${BRAND.vision}`,
-  keywords: [
-    "NEXORA",
-    "ASCEND",
-    "Personal AI",
-    "AI Ecosystem",
-    "Multi-Model",
-    "Riset",
-    "Pemrograman",
-    "Analisis",
-  ],
-  authors: [{ name: BRAND.fullName }],
+  title: "NEXSUS AI — Asisten AI Cerdas Buatan Mikhael Saputra",
+  description: "Platform asisten kecerdasan buatan yang dikembangkan oleh Mikhael Saputra.",
+  keywords: ["NEXSUS AI", "Personal AI", "AI Ecosystem", "Multi-Model", "Riset", "Pemrograman", "Analisis"],
+  authors: [{ name: "Mikhael Saputra", url: "https://github.com/mikhaelsaputra737-arch" }],
+  creator: "Mikhael Saputra",
+  verification: {
+    google: "iRcs-v2_heF8knmoxJ_ZuIWkQyuNz_MQ6L8_BimiJ3Y",
+  },
   icons: {
     icon: "/logo.jpg",
   },
@@ -41,9 +36,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id" suppressHydrationWarning>
-      <head>
-        <meta name="google-site-verification" content="iRcs-v2_heF8knmoxJ_ZuIWkQyuNz_MQ6L8_BimiJ3Y" />
-      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
       >
