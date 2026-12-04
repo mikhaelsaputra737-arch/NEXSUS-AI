@@ -1,6 +1,6 @@
 "use client";
 
-import * React from "react";
+import * as React from "react";
 import { NexoraLogo } from "@/components/chat/nexora-logo";
 import { BRAND } from "@/lib/brand";
 
