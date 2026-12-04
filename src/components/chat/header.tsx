@@ -26,7 +26,7 @@ export function ChatHeader({ onToggleSidebar }: { onToggleSidebar: () => void })
         </div>
         <div className="min-w-0 leading-tight">
           <div className="flex items-center gap-2">
-            <h1 class="truncate text-sm font-bold tracking-tight">
+            <h1 className="truncate text-sm font-bold tracking-tight">
               {BRAND.name}{" "}<span className="nexora-aurora-text">{BRAND.codename}</span>
             </h1>
             <Badge variant="outline" className="hidden shrink-0 gap-1 border-emerald-500/40 bg-emerald-500/10 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 sm:inline-flex">
@@ -39,7 +39,7 @@ export function ChatHeader({ onToggleSidebar }: { onToggleSidebar: () => void })
         </div>
       </div>
 
-      <div class="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex items-center gap-1.5">
         <TooltipProvider delayDuration={300}>
           <Tooltip>
             <TooltipTrigger asChild>
