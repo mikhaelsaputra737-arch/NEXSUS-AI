@@ -1,252 +1,270 @@
-// NEXORA NEXUS persistence schema.
-// Keep provider/model identifiers as strings so adapters can be added without
-// changing the database schema. Never store provider API keys in plaintext.
-
+// PostgreSQL-backed NEXSUS AI schema. Database credentials are server-only via DATABASE_URL.
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 model User {
-  id                  String               @id @default(cuid())
+  id                  String               @id @default(uuid()) @db.Uuid
+  authSubject         String?              @unique @map("auth_subject")
   email               String               @unique
   name                String?
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
   providerConnections ProviderConnection[]
   conversations       Conversation[]
   projects            Project[]
   memories            Memory[]
-  agents              Agent[]
-  usageEvents         UsageEvent[]
-  auditLogs           AuditLog[]
+  agents               Agent[]
+  usageEvents          UsageEvent[]
+  auditLogs            AuditLog[]
+  preferences          UserPreference?
+
+  @@map("users")
 }
 
-/// Per-user provider configuration. encryptedApiKey must contain authenticated
-/// ciphertext produced by a server-side secret-management service, never a raw key.
-model ProviderConnection {
-  id                String      @id @default(cuid())
-  userId            String
-  providerKey       String
-  displayName       String
-  encryptedApiKey   String?
-  baseUrl           String?
-  configuration     Json?
-  status            String      @default("configured")
-  lastCheckedAt     DateTime?
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
-  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  models            AiModel[]
+model UserPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @db.Uuid @map("user_id")
+  data      Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("user_preferences")
+}
 
+model ProviderConnection {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid @map("user_id")
+  providerKey     String   @map("provider_key")
+  displayName     String   @map("display_name")
+  encryptedApiKey String?  @map("encrypted_api_key")
+  baseUrl         String?  @map("base_url")
+  configuration   Json?
+  status          String   @default("configured")
+  lastCheckedAt   DateTime? @map("last_checked_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  models          AiModel[]
   @@unique([userId, providerKey, displayName])
   @@index([userId, status])
+  @@map("provider_connections")
 }
 
-/// Model catalog and availability metadata. Capabilities are JSON to allow new
-/// modalities to be represented without provider-specific schema migrations.
 model AiModel {
-  id                    String              @id @default(cuid())
-  providerKey           String
-  modelKey              String
-  displayName           String
-  providerConnectionId  String?
-  capabilities          Json?
-  contextWindow         Int?
-  inputCostPerMillion   Float?
-  outputCostPerMillion  Float?
-  isEnabled             Boolean             @default(true)
-  availability          String              @default("unknown")
-  lastCheckedAt         DateTime?
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
-  providerConnection    ProviderConnection? @relation(fields: [providerConnectionId], references: [id], onDelete: SetNull)
-  conversations         Conversation[]
-
+  id                   String @id @default(uuid()) @db.Uuid
+  providerKey          String @map("provider_key")
+  modelKey             String @map("model_key")
+  displayName          String @map("display_name")
+  providerConnectionId String? @db.Uuid @map("provider_connection_id")
+  capabilities         Json?
+  contextWindow        Int? @map("context_window")
+  inputCostPerMillion  Float? @map("input_cost_per_million")
+  outputCostPerMillion Float? @map("output_cost_per_million")
+  isEnabled            Boolean @default(true) @map("is_enabled")
+  availability         String @default("unknown")
+  lastCheckedAt        DateTime? @map("last_checked_at")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+  providerConnection   ProviderConnection? @relation(fields: [providerConnectionId], references: [id], onDelete: SetNull)
+  conversations       Conversation[]
   @@index([providerKey, modelKey])
   @@index([isEnabled, availability])
+  @@map("ai_models")
 }
 
 model Project {
-  id          String         @id @default(cuid())
-  userId      String
-  name        String
-  description String?
-  context     String?
-  metadata    Json?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String @id @default(uuid()) @db.Uuid
+  userId        String @db.Uuid @map("user_id")
+  name          String
+  description   String?
+  context       String?
+  metadata      Json?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  user          User @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversations Conversation[]
-  memories    Memory[]
-
+  memories      Memory[]
+  documents     Document[]
   @@index([userId, updatedAt])
+  @@map("projects")
 }
 
 model Conversation {
-  id                String       @id @default(cuid())
-  userId            String
-  projectId         String?
-  title             String       @default("New conversation")
-  status            String       @default("active")
-  selectedModelId   String?
-  selectedAgentId   String?
-  contextMetadata   Json?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-  archivedAt        DateTime?
-  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project           Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  selectedModel     AiModel?     @relation(fields: [selectedModelId], references: [id], onDelete: SetNull)
-  messages          Message[]
-  taskRuns          TaskRun[]
-
+  id              String @id @default(uuid()) @db.Uuid
+  userId          String @db.Uuid @map("user_id")
+  projectId       String? @db.Uuid @map("project_id")
+  title           String @default("New conversation")
+  status          String @default("active")
+  selectedModelId String? @db.Uuid @map("selected_model_id")
+  selectedAgentId String? @map("selected_agent_id")
+  contextMetadata Json? @map("context_metadata")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  archivedAt      DateTime? @map("archived_at")
+  user            User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project         Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  selectedModel   AiModel? @relation(fields: [selectedModelId], references: [id], onDelete: SetNull)
+  messages        Message[]
+  taskRuns        TaskRun[]
   @@index([userId, updatedAt])
   @@index([projectId, updatedAt])
+  @@map("conversations")
 }
 
 model Message {
-  id              String       @id @default(cuid())
-  conversationId  String
-  role            String
-  content         String
-  modelKey        String?
-  providerKey     String?
-  attachments     Json?
-  citations       Json?
-  inputTokens     Int?
-  outputTokens    Int?
-  latencyMs       Int?
-  createdAt       DateTime     @default(now())
-  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-
+  id             String @id @default(uuid()) @db.Uuid
+  conversationId String @db.Uuid @map("conversation_id")
+  role           String
+  content        String @db.Text
+  modelKey       String? @map("model_key")
+  providerKey    String? @map("provider_key")
+  attachments    Json?
+  citations      Json?
+  inputTokens    Int? @map("input_tokens")
+  outputTokens   Int? @map("output_tokens")
+  latencyMs      Int? @map("latency_ms")
+  createdAt      DateTime @default(now()) @map("created_at")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   @@index([conversationId, createdAt])
+  @@map("messages")
 }
 
-/// User-controlled long-term context. embeddingRef points to an optional vector
-/// store; embeddings themselves are intentionally not tied to a DB vendor here.
 model Memory {
-  id          String    @id @default(cuid())
-  userId      String
-  projectId   String?
-  category    String    @default("general")
-  content     String
+  id          String @id @default(uuid()) @db.Uuid
+  userId      String @db.Uuid @map("user_id")
+  projectId   String? @db.Uuid @map("project_id")
+  category    String @default("general")
+  content     String @db.Text
   source      String?
-  embeddingRef String?
+  embeddingRef String? @map("embedding_ref")
   metadata    Json?
-  isActive    Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
+  isActive    Boolean @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
   @@index([userId, isActive, updatedAt])
   @@index([projectId, isActive])
+  @@map("memories")
 }
 
-/// Agent instructions and tool permissions are scoped to their owner. System
-/// agents can use a null userId; toolAllowlist should be checked server-side.
 model Agent {
-  id            String      @id @default(cuid())
-  userId        String?
+  id            String @id @default(uuid()) @db.Uuid
+  userId        String? @db.Uuid @map("user_id")
   name          String
   description   String?
-  domain        String      @default("general")
-  instructions  String
-  toolAllowlist Json?
+  domain        String @default("general")
+  instructions  String @db.Text
+  toolAllowlist Json? @map("tool_allowlist")
   configuration Json?
-  visibility    String      @default("private")
-  isEnabled     Boolean     @default(true)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-  user          User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visibility    String @default("private")
+  isEnabled     Boolean @default(true) @map("is_enabled")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  user          User? @relation(fields: [userId], references: [id], onDelete: Cascade)
   tools         AgentTool[]
-
   @@index([userId, isEnabled])
   @@index([visibility, domain])
+  @@map("agents")
 }
 
-/// Explicit tool registry records for an agent; authorization must still be
-/// enforced by the application before each tool invocation.
 model AgentTool {
-  id          String   @id @default(cuid())
-  agentId     String
-  toolKey     String
+  id          String @id @default(uuid()) @db.Uuid
+  agentId     String @db.Uuid @map("agent_id")
+  toolKey     String @map("tool_key")
   permissions Json?
-  isEnabled   Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
-
+  isEnabled   Boolean @default(true) @map("is_enabled")
+  createdAt   DateTime @default(now()) @map("created_at")
+  agent       Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
   @@unique([agentId, toolKey])
   @@index([agentId, isEnabled])
+  @@map("agent_tools")
 }
 
-/// Records routing and module execution without storing secrets in error data.
 model TaskRun {
-  id              String        @id @default(cuid())
-  conversationId  String?
-  requestId       String        @unique
-  taskType        String
-  moduleKey       String
-  status          String        @default("queued")
-  providerKey     String?
-  modelKey        String?
-  fallbackUsed    Boolean       @default(false)
-  latencyMs       Int?
-  errorCode       String?
-  metadata        Json?
-  startedAt       DateTime      @default(now())
-  completedAt     DateTime?
-  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-
+  id             String @id @default(uuid()) @db.Uuid
+  conversationId String? @db.Uuid @map("conversation_id")
+  requestId      String @unique @map("request_id")
+  taskType       String @map("task_type")
+  moduleKey      String @map("module_key")
+  status         String @default("queued")
+  providerKey    String? @map("provider_key")
+  modelKey       String? @map("model_key")
+  fallbackUsed   Boolean @default(false) @map("fallback_used")
+  latencyMs      Int? @map("latency_ms")
+  errorCode      String? @map("error_code")
+  metadata       Json?
+  startedAt      DateTime @default(now()) @map("started_at")
+  completedAt    DateTime? @map("completed_at")
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   @@index([status, startedAt])
   @@index([moduleKey, startedAt])
+  @@map("agent_runs")
+}
+
+model Document {
+  id        String @id @default(uuid()) @db.Uuid
+  userId    String @db.Uuid @map("user_id")
+  projectId String? @db.Uuid @map("project_id")
+  name      String
+  mimeType  String @map("mime_type")
+  storageKey String @map("storage_key")
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  @@index([userId, createdAt])
+  @@index([projectId, createdAt])
+  @@map("documents")
 }
 
 model UsageEvent {
-  id            String   @id @default(cuid())
-  userId        String?
-  requestId     String?
-  providerKey   String
-  modelKey      String
-  inputTokens   Int      @default(0)
-  outputTokens  Int      @default(0)
-  estimatedCost Float?
-  latencyMs     Int?
-  createdAt     DateTime @default(now())
-  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-
+  id            String @id @default(uuid()) @db.Uuid
+  userId        String? @db.Uuid @map("user_id")
+  requestId     String? @map("request_id")
+  providerKey   String @map("provider_key")
+  modelKey      String @map("model_key")
+  inputTokens   Int @default(0) @map("input_tokens")
+  outputTokens  Int @default(0) @map("output_tokens")
+  estimatedCost Float? @map("estimated_cost")
+  latencyMs     Int? @map("latency_ms")
+  createdAt     DateTime @default(now()) @map("created_at")
+  user          User? @relation(fields: [userId], references: [id], onDelete: SetNull)
   @@index([userId, createdAt])
   @@index([providerKey, modelKey, createdAt])
+  @@map("usage_events")
 }
 
 model AuditLog {
-  id          String   @id @default(cuid())
-  userId      String?
-  action      String
-  resource    String?
-  resourceId  String?
-  outcome     String  @default("success")
-  requestId   String?
-  metadata    Json?
-  createdAt   DateTime @default(now())
-  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-
+  id         String @id @default(uuid()) @db.Uuid
+  userId     String? @db.Uuid @map("user_id")
+  action     String
+  resource   String?
+  resourceId String? @map("resource_id")
+  outcome    String @default("success")
+  requestId  String? @map("request_id")
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User? @relation(fields: [userId], references: [id], onDelete: SetNull)
   @@index([userId, createdAt])
   @@index([action, createdAt])
+  @@map("system_logs")
 }
 
-/// Retained for compatibility with the starter application.
+// Compatibility model retained from the starter application.
 model Post {
-  id        String   @id @default(cuid())
+  id        String @id @default(uuid()) @db.Uuid
   title     String
-  content   String?
-  published Boolean  @default(false)
-  authorId  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  content   String? @db.Text
+  published Boolean @default(false)
+  authorId  String @map("author_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@map("posts")
 }
