@@ -1,89 +1,72 @@
 import { NextRequest, NextResponse } from "next/server";
-import ZAI from "z-ai-web-dev-sdk";
-import { SYSTEM_PROMPT } from "@/lib/ai-persona";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type HistoryItem = { role: "user" | "assistant"; content: string };
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function isAllowedDataUrl(value: string) {
+  return /^data:image\/((jpeg)|(png)|(webp)|(gif));base64,[A-Za-z0-9+/=]+$/.test(value);
+}
+
+function estimateBase64Bytes(value: string) {
+  const comma = value.indexOf(",");
+  if (comma < 0) return 0;
+  const base64 = value.slice(comma + 1);
+  return Math.floor((base64.length * 3) / 4);
+}
 
 export async function POST(req: NextRequest) {
-  let body: {
-    prompt?: string;
-    images?: string[]; // data URLs (data:image/...;base64,...) or http(s) URLs
-    history?: HistoryItem[];
-  };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  let body: { prompt?: string; images?: string[]; history?: Array<{ role: "user" | "assistant"; content: string }> };
+  try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }); }
+
+  const prompt = (body.prompt || "").trim().slice(0, 8_000);
+  const rawImages = Array.isArray(body.images) ? body.images.slice(0, MAX_IMAGES) : [];
+  if (!prompt && rawImages.length === 0) return NextResponse.json({ error: "Prompt atau gambar diperlukan" }, { status: 400 });
+  if (rawImages.length === 0) return NextResponse.json({ error: "Minimal satu gambar diperlukan untuk mode vision" }, { status: 400 });
+
+  const images: string[] = [];
+  for (const image of rawImages) {
+    if (!isAllowedDataUrl(image)) return NextResponse.json({ error: "Format gambar tidak didukung atau URL eksternal tidak diizinkan" }, { status: 400 });
+    if (estimateBase64Bytes(image) > MAX_IMAGE_BYTES) return NextResponse.json({ error: "Ukuran gambar melebihi 8 MB" }, { status: 413 });
+    images.push(image);
   }
 
-  const prompt = (body.prompt || "").trim();
-  const images = Array.isArray(body.images) ? body.images.filter(Boolean) : [];
-
-  if (!prompt && images.length === 0) {
-    return NextResponse.json(
-      { error: "Prompt atau gambar diperlukan" },
-      { status: 400 }
-    );
+  const providerUrl = process.env.NEXUS_VISION_API_URL;
+  const providerKey = process.env.NEXUS_VISION_API_KEY;
+  const providerModel = process.env.NEXUS_VISION_MODEL;
+  if (!providerUrl || !providerKey || !providerModel) {
+    return NextResponse.json({ success: false, code: "VISION_PROVIDER_NOT_CONFIGURED", error: "Provider vision belum dikonfigurasi. Atur NEXUS_VISION_API_URL, NEXUS_VISION_API_KEY, dan NEXUS_VISION_MODEL di server." }, { status: 503 });
   }
 
-  if (images.length === 0) {
-    return NextResponse.json(
-      { error: "Minimal satu gambar diperlukan untuk mode vision" },
-      { status: 400 }
-    );
+  const url = new URL(providerUrl);
+  if (url.protocol !== "https:" && !(url.hostname === "localhost" && process.env.NEXUS_ALLOW_INSECURE_LOCAL === "true")) {
+    return NextResponse.json({ error: "NEXUS_VISION_API_URL harus HTTPS" }, { status: 500 });
   }
 
-  let zai;
-  try {
-    zai = await ZAI.create();
-  } catch {
-    return NextResponse.json(
-      { error: "Layanan AI tidak tersedia" },
-      { status: 503 }
-    );
-  }
-
-  // Build multimodal messages: system prompt + history (text) + final user
-  // message carrying the prompt and all images.
-  const messages: any[] = [
-    {
-      role: "assistant",
-      content: `${SYSTEM_PROMPT}\n\nKapan pun pengguna mengirim gambar, gunakan kemampuan visionmu untuk menganalisis gambar tersebut secara akurat dan objektif.`,
-    },
-  ];
-
-  const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
-  for (const m of history) {
-    messages.push({ role: m.role, content: m.content });
-  }
-
-  const userContent: any[] = [];
-  if (prompt) userContent.push({ type: "text", text: prompt });
-  for (const img of images) {
-    userContent.push({ type: "image_url", image_url: { url: img } });
-  }
-  messages.push({ role: "user", content: userContent });
+  const history = Array.isArray(body.history) ? body.history.slice(-10).map((m) => ({ role: m.role, content: m.content.slice(0, 8_000) })) : [];
+  const systemPrompt = `Anda adalah Vision Agent NEXSUS AI. Analisis gambar secara objektif untuk OCR, objek, konteks visual, diagram, grafik, tabel, dan dokumen. Bedakan hasil visual yang teramati dari interpretasi. Nyatakan ketidakpastian. Jangan mengarang teks, nilai, atau referensi.`;
+  const content: any[] = [{ type: "text", text: prompt || "Analisis gambar ini secara mendetail, termasuk teks/OCR yang terlihat, objek, diagram, grafik, tabel, dan konteksnya." }];
+  for (const image of images) content.push({ type: "image_url", image_url: { url: image } });
 
   try {
-    const response = await zai.chat.completions.createVision({
-      model: "glm-4.6v",
-      messages,
-      thinking: { type: "disabled" },
-    } as any);
-
-    const text =
-      (response as any)?.choices?.[0]?.message?.content ??
-      "Tidak ada respons dari model vision.";
-
-    return NextResponse.json({ success: true, text });
-  } catch (err: any) {
-    console.error("Vision error:", err);
-    return NextResponse.json(
-      { error: err?.message || "Analisis gambar gagal" },
-      { status: 502 }
-    );
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${providerKey}` },
+      body: JSON.stringify({ model: providerModel, messages: [{ role: "system", content: systemPrompt }, ...history, { role: "user", content }], max_tokens: 2000 }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return NextResponse.json({ success: false, code: "VISION_PROVIDER_ERROR", error: `Provider vision menolak permintaan (HTTP ${response.status})` }, { status: 502 });
+    }
+    const payload = await response.json();
+    const text = payload?.choices?.[0]?.message?.content;
+    if (typeof text !== "string" || !text.trim()) return NextResponse.json({ success: false, code: "VISION_EMPTY_RESPONSE", error: "Provider vision tidak menghasilkan respons tekstual" }, { status: 502 });
+    return NextResponse.json({ success: true, text: text.trim(), provider: { model: providerModel, type: "openai-compatible" } }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, code: "VISION_REQUEST_FAILED", error: "Analisis gambar gagal: koneksi provider atau batas waktu.", detail: error?.name === "TimeoutError" ? "timeout" : undefined }, { status: 504 });
   }
 }
