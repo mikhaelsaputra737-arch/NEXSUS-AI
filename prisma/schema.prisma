@@ -1,8 +1,6 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+// NEXORA NEXUS persistence schema.
+// Keep provider/model identifiers as strings so adapters can be added without
+// changing the database schema. Never store provider API keys in plaintext.
 
 generator client {
   provider = "prisma-client-js"
@@ -14,13 +12,235 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  name                String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  providerConnections ProviderConnection[]
+  conversations       Conversation[]
+  projects            Project[]
+  memories            Memory[]
+  agents              Agent[]
+  usageEvents         UsageEvent[]
+  auditLogs           AuditLog[]
 }
 
+/// Per-user provider configuration. encryptedApiKey must contain authenticated
+/// ciphertext produced by a server-side secret-management service, never a raw key.
+model ProviderConnection {
+  id                String      @id @default(cuid())
+  userId            String
+  providerKey       String
+  displayName       String
+  encryptedApiKey   String?
+  baseUrl           String?
+  configuration     Json?
+  status            String      @default("configured")
+  lastCheckedAt     DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  models            AiModel[]
+
+  @@unique([userId, providerKey, displayName])
+  @@index([userId, status])
+}
+
+/// Model catalog and availability metadata. Capabilities are JSON to allow new
+/// modalities to be represented without provider-specific schema migrations.
+model AiModel {
+  id                    String              @id @default(cuid())
+  providerKey           String
+  modelKey              String
+  displayName           String
+  providerConnectionId  String?
+  capabilities          Json?
+  contextWindow         Int?
+  inputCostPerMillion   Float?
+  outputCostPerMillion  Float?
+  isEnabled             Boolean             @default(true)
+  availability          String              @default("unknown")
+  lastCheckedAt         DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  providerConnection    ProviderConnection? @relation(fields: [providerConnectionId], references: [id], onDelete: SetNull)
+  conversations         Conversation[]
+
+  @@index([providerKey, modelKey])
+  @@index([isEnabled, availability])
+}
+
+model Project {
+  id          String         @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  context     String?
+  metadata    Json?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  memories    Memory[]
+
+  @@index([userId, updatedAt])
+}
+
+model Conversation {
+  id                String       @id @default(cuid())
+  userId            String
+  projectId         String?
+  title             String       @default("New conversation")
+  status            String       @default("active")
+  selectedModelId   String?
+  selectedAgentId   String?
+  contextMetadata   Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  archivedAt        DateTime?
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project           Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  selectedModel     AiModel?     @relation(fields: [selectedModelId], references: [id], onDelete: SetNull)
+  messages          Message[]
+  taskRuns          TaskRun[]
+
+  @@index([userId, updatedAt])
+  @@index([projectId, updatedAt])
+}
+
+model Message {
+  id              String       @id @default(cuid())
+  conversationId  String
+  role            String
+  content         String
+  modelKey        String?
+  providerKey     String?
+  attachments     Json?
+  citations       Json?
+  inputTokens     Int?
+  outputTokens    Int?
+  latencyMs       Int?
+  createdAt       DateTime     @default(now())
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+/// User-controlled long-term context. embeddingRef points to an optional vector
+/// store; embeddings themselves are intentionally not tied to a DB vendor here.
+model Memory {
+  id          String    @id @default(cuid())
+  userId      String
+  projectId   String?
+  category    String    @default("general")
+  content     String
+  source      String?
+  embeddingRef String?
+  metadata    Json?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive, updatedAt])
+  @@index([projectId, isActive])
+}
+
+/// Agent instructions and tool permissions are scoped to their owner. System
+/// agents can use a null userId; toolAllowlist should be checked server-side.
+model Agent {
+  id            String      @id @default(cuid())
+  userId        String?
+  name          String
+  description   String?
+  domain        String      @default("general")
+  instructions  String
+  toolAllowlist Json?
+  configuration Json?
+  visibility    String      @default("private")
+  isEnabled     Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  user          User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tools         AgentTool[]
+
+  @@index([userId, isEnabled])
+  @@index([visibility, domain])
+}
+
+/// Explicit tool registry records for an agent; authorization must still be
+/// enforced by the application before each tool invocation.
+model AgentTool {
+  id          String   @id @default(cuid())
+  agentId     String
+  toolKey     String
+  permissions Json?
+  isEnabled   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, toolKey])
+  @@index([agentId, isEnabled])
+}
+
+/// Records routing and module execution without storing secrets in error data.
+model TaskRun {
+  id              String        @id @default(cuid())
+  conversationId  String?
+  requestId       String        @unique
+  taskType        String
+  moduleKey       String
+  status          String        @default("queued")
+  providerKey     String?
+  modelKey        String?
+  fallbackUsed    Boolean       @default(false)
+  latencyMs       Int?
+  errorCode       String?
+  metadata        Json?
+  startedAt       DateTime      @default(now())
+  completedAt     DateTime?
+  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([status, startedAt])
+  @@index([moduleKey, startedAt])
+}
+
+model UsageEvent {
+  id            String   @id @default(cuid())
+  userId        String?
+  requestId     String?
+  providerKey   String
+  modelKey      String
+  inputTokens   Int      @default(0)
+  outputTokens  Int      @default(0)
+  estimatedCost Float?
+  latencyMs     Int?
+  createdAt     DateTime @default(now())
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([providerKey, modelKey, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  action      String
+  resource    String?
+  resourceId  String?
+  outcome     String  @default("success")
+  requestId   String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}
+
+/// Retained for compatibility with the starter application.
 model Post {
   id        String   @id @default(cuid())
   title     String
